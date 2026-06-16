@@ -1,5 +1,6 @@
 {
   "category.autoaim.dataset": "AutoAim Dataset Capture",
   "key.autoaim.capture_frame": "Capture frame",
-  "key.autoaim.toggle_burst": "Toggle burst capture"
+  "key.autoaim.toggle_burst": "Toggle burst capture",
+  "key.autoaim.toggle_oracle_aim": "Toggle oracle aim"
 }

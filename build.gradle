@@ -23,11 +23,29 @@ loom {
             if (findProperty("autoaimTargetName") != null) {
                 vmArg "-Dautoaim.targetName=${findProperty("autoaimTargetName")}"
             }
+            [
+                    autoaimScenarioCaptures: "autoaim.scenarioCaptures",
+                    autoaimScenarioTargetReadyTicks: "autoaim.scenarioTargetReadyTicks",
+                    autoaimScenarioCaptureDelayTicks: "autoaim.scenarioCaptureDelayTicks",
+                    autoaimScenarioDepthMin: "autoaim.scenarioDepthMin",
+                    autoaimScenarioDepthMax: "autoaim.scenarioDepthMax",
+                    autoaimScenarioCameraMode: "autoaim.scenarioCameraMode",
+                    autoaimScenarioTargetMotion: "autoaim.scenarioTargetMotion",
+                    autoaimScenarioTargetYawMode: "autoaim.scenarioTargetYawMode",
+                    autoaimScenarioCaseMode: "autoaim.scenarioCaseMode",
+            ].each { gradleProperty, systemProperty ->
+                if (findProperty(gradleProperty) != null) {
+                    vmArg "-D${systemProperty}=${findProperty(gradleProperty)}"
+                }
+            }
             if ((findProperty("autoaimExitAfterAutocapture") ?: "false").toString().toBoolean()) {
                 vmArg "-Dautoaim.exitAfterAutocapture=true"
             }
             if ((findProperty("autoaimExitAfterScenarioCapture") ?: "false").toString().toBoolean()) {
                 vmArg "-Dautoaim.exitAfterScenarioCapture=true"
+            }
+            if (findProperty("autoaimLockScenePlayer") != null) {
+                vmArg "-Dautoaim.lockScenePlayer=${findProperty("autoaimLockScenePlayer")}"
             }
             if (findProperty("autoaimQuickPlayWorld") != null) {
                 programArg "--quickPlaySingleplayer"
