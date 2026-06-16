@@ -4,6 +4,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GRADLE="$ROOT_DIR/tools/gradle/gradle-9.5.0/bin/gradle"
 WORLD_ID="${1:-autoaim_flat}"
+SCENARIO="${AUTOAIM_SCENARIO:-sparkyrage_ground_random}"
+TARGET_NAME="${AUTOAIM_TARGET_NAME:-sparkyrage}"
 
 if [[ ! -x "$GRADLE" ]]; then
   "$ROOT_DIR/scripts/download_runtime_assets.sh"
@@ -24,8 +26,8 @@ fi
 
 exec "$GRADLE" --no-daemon -p "$ROOT_DIR" \
   -PautoaimAutocapture=false \
-  -PautoaimScenario=sparkyrage \
-  -PautoaimTargetName=sparkyrage \
+  -PautoaimScenario="$SCENARIO" \
+  -PautoaimTargetName="$TARGET_NAME" \
   -PautoaimQuickPlayWorld="$WORLD_ID" \
   -PautoaimExitAfterScenarioCapture=true \
   runClient "$@"

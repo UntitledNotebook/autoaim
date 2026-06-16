@@ -44,9 +44,17 @@ For the in-world fake-player capture requested by the project milestone:
 
 This creates `run/client/saves/autoaim_flat` from a superflat server save when
 needed, then reuses that same world on later runs. It also disables the vanilla
-tutorial prompt before quick-play. The scenario disables mob spawning, spawns Carpet fake player
-`sparkyrage`, keeps the scene posed in front of the camera, writes one
-framebuffer capture, writes a projected-oracle `label_2d`, and exits.
+tutorial prompt before quick-play. The default scenario randomly places Carpet
+fake player `sparkyrage` off-center on the ground while keeping it inside the
+camera's visible region, writes one framebuffer capture, writes a
+projected-oracle `label_2d`, and exits.
+
+For the floating-camera case, with the current player above the ground and
+`sparkyrage` randomly placed on the ground:
+
+```bash
+AUTOAIM_SCENARIO=sparkyrage_air_random ./scripts/inworld_sparkyrage_capture.sh
+```
 
 To intentionally rebuild the superflat world:
 

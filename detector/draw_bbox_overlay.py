@@ -7,6 +7,12 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 
+PROJECTED_LABEL_SOURCES = {
+    "projected_oracle_aabb",
+    "minecraft_game_renderer_projected_aabb",
+}
+
+
 def load_rows(session: Path) -> list[dict]:
     metadata_path = session / "frames.jsonl"
     if not metadata_path.exists():
@@ -23,7 +29,7 @@ def draw_overlay(session: Path, row: dict, output: Path | None) -> Path:
         raise SystemExit(f"missing image referenced by metadata: {image_path}")
 
     label = row.get("label_2d") or {}
-    if label.get("source") != "projected_oracle_aabb" or not label.get("visible"):
+    if label.get("source") not in PROJECTED_LABEL_SOURCES or not label.get("visible"):
         raise SystemExit(f"row does not contain a visible projected bbox: {label}")
 
     bbox = label.get("bbox_xyxy")

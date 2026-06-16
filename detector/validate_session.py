@@ -7,6 +7,12 @@ from pathlib import Path
 from PIL import Image
 
 
+PROJECTED_LABEL_SOURCES = {
+    "projected_oracle_aabb",
+    "minecraft_game_renderer_projected_aabb",
+}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Validate an AutoAim capture session.")
     parser.add_argument("session", type=Path, help="Path to data/sessions/<session_id>")
@@ -32,7 +38,7 @@ def main() -> int:
                 f"json={row['width']}x{row['height']}"
             )
         label = row["label_2d"]
-        if label["source"] == "projected_oracle_aabb":
+        if label["source"] in PROJECTED_LABEL_SOURCES:
             if row.get("oracle_target") is None:
                 raise SystemExit("projected label requires oracle_target")
             if not label["visible"]:
