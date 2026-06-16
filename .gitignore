@@ -1,0 +1,15 @@
+.gradle/
+build/
+run/
+.venv/
+.uv-cache/
+.vscode/
+__pycache__/
+.ruff_cache/
+*.pyc
+tools/gradle/gradle-*/
+tools/gradle/*.zip
+tmp/
+downloads/mods/*.jar
+data/sessions/
+data/sessions/*/frames/*.png

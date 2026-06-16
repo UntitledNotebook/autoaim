@@ -1,0 +1,77 @@
+plugins {
+    id "fabric-loom" version "${loom_version}"
+    id "maven-publish"
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+loom {
+    runs {
+        client {
+            client()
+            ideConfigGenerated = true
+            runDir = "run/client"
+            vmArg "-Dautoaim.autocapture=${findProperty("autoaimAutocapture") ?: "true"}"
+            if (findProperty("autoaimScenario") != null) {
+                vmArg "-Dautoaim.scenario=${findProperty("autoaimScenario")}"
+            }
+            if (findProperty("autoaimTargetName") != null) {
+                vmArg "-Dautoaim.targetName=${findProperty("autoaimTargetName")}"
+            }
+            if ((findProperty("autoaimExitAfterAutocapture") ?: "false").toString().toBoolean()) {
+                vmArg "-Dautoaim.exitAfterAutocapture=true"
+            }
+            if ((findProperty("autoaimExitAfterScenarioCapture") ?: "false").toString().toBoolean()) {
+                vmArg "-Dautoaim.exitAfterScenarioCapture=true"
+            }
+            if (findProperty("autoaimQuickPlayWorld") != null) {
+                programArg "--quickPlaySingleplayer"
+                programArg "${findProperty("autoaimQuickPlayWorld")}"
+            }
+        }
+    }
+}
+
+repositories {
+    maven {
+        name = "Modrinth"
+        url = "https://api.modrinth.com/maven"
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    mappings "net.fabricmc:yarn:${yarn_mappings}:v2"
+    modImplementation "net.fabricmc:fabric-loader:${loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+    modLocalRuntime "maven.modrinth:carpet:${carpet_version}"
+}
+
+processResources {
+    inputs.property "version", project.version
+    filesMatching("fabric.mod.json") {
+        expand "version": project.version
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 21
+}
+
+java {
+    withSourcesJar()
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+jar {
+    inputs.property "archivesName", project.base.archivesName
+    from("LICENSE") {
+        rename { "${it}_${inputs.properties.archivesName}" }
+    }
+}

@@ -1,0 +1,5 @@
+{
+  "category.autoaim.dataset": "AutoAim Dataset Capture",
+  "key.autoaim.capture_frame": "Capture frame",
+  "key.autoaim.toggle_burst": "Toggle burst capture"
+}

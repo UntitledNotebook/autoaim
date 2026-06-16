@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "autoaim",
+  "version": "${version}",
+  "name": "Minecraft Fabric AutoAim Dataset Capture",
+  "description": "Local-only dataset capture scaffold for the Fabric Minecraft archery auto-aim CV project.",
+  "authors": [
+    "f3f3x0"
+  ],
+  "contact": {},
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "dev.f3f3x0.autoaim.AutoAimClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.3",
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
