@@ -2,10 +2,11 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-GRADLE="$ROOT_DIR/tools/gradle/gradle-9.5.0/bin/gradle"
+WORLD_ID="${AUTOAIM_WORLD_ID:-autoaim_flat}"
 
-if [[ ! -x "$GRADLE" ]]; then
-  "$ROOT_DIR/scripts/download_runtime_assets.sh"
-fi
+export AUTOAIM_CAPTURE_COUNT="${AUTOAIM_CAPTURE_COUNT:-1}"
+export AUTOAIM_SCENARIO="${AUTOAIM_SCENARIO:-player_mixed_random}"
+export AUTOAIM_SCENARIO_READY_TICKS="${AUTOAIM_SCENARIO_READY_TICKS:-10}"
+export AUTOAIM_SCENARIO_CAPTURE_DELAY_TICKS="${AUTOAIM_SCENARIO_CAPTURE_DELAY_TICKS:-5}"
 
-exec "$GRADLE" --no-daemon -p "$ROOT_DIR" -PautoaimExitAfterAutocapture=true runClient "$@"
+exec "$ROOT_DIR/scripts/inworld_player_capture.sh" "$WORLD_ID" "$@"

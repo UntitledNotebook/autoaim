@@ -48,10 +48,10 @@ def main() -> int:
         elif label["source"] != "none":
             raise SystemExit(f"unexpected label source: {label['source']}")
 
-        if row.get("capture_reason") == "sparkyrage_inworld":
+        if row.get("capture_reason") == "player_inworld":
             target = row.get("oracle_target") or {}
-            if target.get("name") != "sparkyrage":
-                raise SystemExit(f"expected sparkyrage target, got: {target.get('name')}")
+            if not target.get("name"):
+                raise SystemExit("player capture requires a named oracle target")
 
     print(f"validated {len(rows)} frame(s) in {args.session}")
     return 0

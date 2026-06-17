@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORLD_ID="${AUTOAIM_WORLD_ID:-autoaim_flat}"
 CAPTURE_COUNT="${AUTOAIM_CAPTURE_COUNT:-100}"
-SCENARIO="${AUTOAIM_SCENARIO:-sparkyrage_mixed_random}"
+SCENARIO="${AUTOAIM_SCENARIO:-player_mixed_random}"
 READY_TICKS="${AUTOAIM_SCENARIO_READY_TICKS:-10}"
 CAPTURE_DELAY_TICKS="${AUTOAIM_SCENARIO_CAPTURE_DELAY_TICKS:-5}"
 OUTPUT_DIR="${AUTOAIM_YOLO_OUTPUT:-$ROOT_DIR/data/yolo/autoaim_player}"
@@ -36,7 +36,7 @@ fi
 
 echo "AutoAim capture config: count=$CAPTURE_COUNT scenario=$SCENARIO ready_ticks=$READY_TICKS capture_delay_ticks=$CAPTURE_DELAY_TICKS depth=${DEPTH_MIN:-default}-${DEPTH_MAX:-default} camera=${CAMERA_MODE:-default} motion=${TARGET_MOTION:-default} yaw=${TARGET_YAW_MODE:-default}"
 
-"$ROOT_DIR/scripts/inworld_sparkyrage_capture.sh" "$WORLD_ID"
+"$ROOT_DIR/scripts/inworld_player_capture.sh" "$WORLD_ID"
 
 SESSION="$("$ROOT_DIR/scripts/find_latest_session.sh")"
 if command -v uv >/dev/null 2>&1; then

@@ -108,19 +108,17 @@ def collect_samples(sessions: list[Path], min_box_px: float) -> list[ExportSampl
     return samples
 
 
-def split_sessions(
-    sessions: list[Path],
+def split_samples(
+    samples: list[ExportSample],
     val_ratio: float,
     test_ratio: float,
     seed: int,
-) -> dict[Path, str]:
-    shuffled = list(sessions)
+) -> dict[str, str]:
+    shuffled = list(samples)
     random.Random(seed).shuffle(shuffled)
-    if len(shuffled) == 1:
-        return {shuffled[0]: "train"}
 
     test_count = rounded_split_count(len(shuffled), test_ratio)
-    val_count = rounded_split_count(len(shuffled) - test_count, val_ratio)
+    val_count = rounded_split_count(len(shuffled), val_ratio)
     if val_ratio > 0.0 and val_count == 0 and len(shuffled) - test_count > 1:
         val_count = 1
 
@@ -132,14 +130,14 @@ def split_sessions(
         else:
             break
 
-    split_for_session: dict[Path, str] = {}
-    for session in shuffled[:test_count]:
-        split_for_session[session] = "test"
-    for session in shuffled[test_count:test_count + val_count]:
-        split_for_session[session] = "val"
-    for session in shuffled[test_count + val_count:]:
-        split_for_session[session] = "train"
-    return split_for_session
+    split_for_sample: dict[str, str] = {}
+    for sample in shuffled[:test_count]:
+        split_for_sample[sample.output_stem] = "test"
+    for sample in shuffled[test_count:test_count + val_count]:
+        split_for_sample[sample.output_stem] = "val"
+    for sample in shuffled[test_count + val_count:]:
+        split_for_sample[sample.output_stem] = "train"
+    return split_for_sample
 
 
 def rounded_split_count(total: int, ratio: float) -> int:
@@ -198,7 +196,7 @@ def write_dataset_yaml(output: Path, class_name: str, include_test: bool) -> Non
 
 def export_samples(
     samples: list[ExportSample],
-    split_for_session: dict[Path, str],
+    split_for_sample: dict[str, str],
     output: Path,
     copy_mode: str,
 ) -> dict[str, int]:
@@ -206,7 +204,7 @@ def export_samples(
     manifest_path = output / "manifest.jsonl"
     with manifest_path.open("w", encoding="utf-8") as manifest:
         for sample in samples:
-            split = split_for_session[sample.session]
+            split = split_for_sample[sample.output_stem]
             image_ext = sample.image_path.suffix.lower() or ".png"
             output_image = output / "images" / split / f"{sample.output_stem}{image_ext}"
             output_label = output / "labels" / split / f"{sample.output_stem}.txt"
@@ -253,8 +251,8 @@ def main() -> int:
         help="Output dataset directory.",
     )
     parser.add_argument("--class-name", default="player_body", help="Class 0 name for dataset.yaml.")
-    parser.add_argument("--val-ratio", type=ratio, default=0.2, help="Validation session ratio.")
-    parser.add_argument("--test-ratio", type=ratio, default=0.0, help="Test session ratio.")
+    parser.add_argument("--val-ratio", type=ratio, default=0.2, help="Validation image ratio.")
+    parser.add_argument("--test-ratio", type=ratio, default=0.0, help="Test image ratio.")
     parser.add_argument("--seed", type=int, default=1337, help="Session split RNG seed.")
     parser.add_argument("--min-box-px", type=float, default=2.0, help="Skip boxes smaller than this.")
     parser.add_argument(
@@ -272,20 +270,21 @@ def main() -> int:
         raise SystemExit("no visible projected labels found")
 
     sessions_with_labels = sorted({sample.session for sample in samples})
-    split_for_session = split_sessions(sessions_with_labels, args.val_ratio, args.test_ratio, args.seed)
+    split_for_sample = split_samples(samples, args.val_ratio, args.test_ratio, args.seed)
     prepare_output(args.output, args.clean)
-    counts = export_samples(samples, split_for_session, args.output, args.copy_mode)
+    counts = export_samples(samples, split_for_sample, args.output, args.copy_mode)
     write_dataset_yaml(args.output, args.class_name, counts["test"] > 0)
 
-    split_sessions_summary = {
-        split: sum(1 for session_split in split_for_session.values() if session_split == split)
+    split_images_summary = {
+        split: sum(1 for sample_split in split_for_sample.values() if sample_split == split)
         for split in ("train", "val", "test")
     }
     print(json.dumps({
         "output": str(args.output),
+        "split_basis": "image",
         "sessions": len(sessions),
         "sessions_with_labels": len(sessions_with_labels),
-        "session_splits": split_sessions_summary,
+        "image_splits": split_images_summary,
         "images": counts,
         "dataset_yaml": str(args.output / "dataset.yaml"),
     }, indent=2, sort_keys=True))

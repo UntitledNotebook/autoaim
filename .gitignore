@@ -1,15 +1,29 @@
+# Gradle and Fabric Loom output
 .gradle/
 build/
-bin/
 run/
+tools/gradle/gradle-*/
+tools/gradle/*.zip
+
+# Java compiler and IDE output
+bin/
+out/
+*.class
+.vscode/
+.classpath
+.project
+.settings/
+.factorypath
+
+# Python local state
 .venv/
 .uv-cache/
-.vscode/
 __pycache__/
 .ruff_cache/
 *.pyc
-tools/gradle/gradle-*/
-tools/gradle/*.zip
+.ultralytics/
+
+# Local runtime artifacts and generated data
 tmp/
 downloads/mods/*.jar
 data/sessions/

@@ -12,7 +12,6 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 record DatasetSession(
         String sessionId,
@@ -20,7 +19,7 @@ record DatasetSession(
         Path framesDirectory,
         Path metadataFile,
         Path oracleAimFile,
-        AtomicBoolean captureInFlight
+        Path cvAimFile
 ) {
     private static final DateTimeFormatter SESSION_FORMAT =
             DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").withZone(ZoneOffset.UTC);
@@ -31,17 +30,19 @@ record DatasetSession(
         Path framesDirectory = directory.resolve("frames");
         Path metadataFile = directory.resolve("frames.jsonl");
         Path oracleAimFile = directory.resolve("oracle_aim.jsonl");
+        Path cvAimFile = directory.resolve("cv_aim.jsonl");
         try {
             Files.createDirectories(framesDirectory);
             Files.writeString(metadataFile, "", StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
             Files.writeString(oracleAimFile, "", StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+            Files.writeString(cvAimFile, "", StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        return new DatasetSession(sessionId, directory, framesDirectory, metadataFile, oracleAimFile,
-                new AtomicBoolean(false));
+        return new DatasetSession(sessionId, directory, framesDirectory, metadataFile, oracleAimFile, cvAimFile);
     }
 
     void writeFrame(NativeImage image, StateSnapshot state) throws IOException {
@@ -54,6 +55,11 @@ record DatasetSession(
 
     void writeOracleAim(String json) throws IOException {
         Files.writeString(oracleAimFile, json + "\n",
+                StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+    }
+
+    void writeCvAim(String json) throws IOException {
+        Files.writeString(cvAimFile, json + "\n",
                 StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
     }
 }

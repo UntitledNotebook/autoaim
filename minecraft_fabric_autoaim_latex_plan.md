@@ -100,99 +100,72 @@ Use one fixed Minecraft/Fabric/Yarn version for the entire project. The API refe
 **Repository layout.**
 
 ```bash
-cv-minecraft-autoaim/
-  fabric-mod/
-    build.gradle
-    gradle.properties
-    settings.gradle
-    src/main/java/<group>/autoaim/
-      AutoAimClient.java
-      config/AutoAimConfig.java
-      capture/FrameCaptureService.java
-      game/StateSampler.java
-      game/TargetScriptController.java
-      game/BowController.java
-      game/ArrowTrajectoryLogger.java
-      cv/DetectionBridge.java
-      cv/CameraModel.java
-      cv/TargetStateEstimator.java
-      tracking/ConstantVelocityTracker.java
-      solver/ArrowInterceptSolver.java
-      solver/HitboxIntersection.java
-      render/OverlayRenderer.java
-      log/ExperimentLogger.java
-    src/main/resources/fabric.mod.json
+autoaim/
+  build.gradle
+  gradle.properties
+  settings.gradle
+  src/main/java/dev/f3f3x0/autoaim/
+    AutoAimClient.java             # O/C keybind coordinator only
+    DatasetCollectionService.java  # launch-time fake-player capture loop
+    FrameCaptureService.java       # shared framebuffer capture queue
+    GameStateSampler.java          # camera/player/target state sampling
+    ProjectedLabeler.java          # projected target AABB labels
+    OracleAimService.java          # ground-truth aim mode
+    CvAimService.java              # live socket detector aim mode
+    TargetTracker.java             # shared timestamped motion fit
+    ArrowInterceptSolver.java      # shared drag-aware bow solver
+    AimController.java             # shared yaw/pitch application gate
+    DatasetSession.java            # frames/oracle/CV JSONL writers
+  src/main/resources/fabric.mod.json
   detector/
-    train.py
-    infer_server.py
+    fake_socket_detector.py
     export_onnx.py
+    export_yolo_dataset.py
     datasets.yaml
-  analysis/
-    evaluate_detection.py
-    evaluate_3d.py
-    evaluate_hits.py
-    make_figures.py
+  scripts/
+    collect_yolo_dataset.sh
+    inworld_player_capture.sh
+    smoke_capture.sh
   data/
     sessions/
-    splits/
-  report/
-    proposal.pdf
-    final_report.pdf
+    yolo/
 ```
 
 ## Fabric Mod Architecture
 
 ### Client tick loop and key mappings
 
-Fabric's client key mapping documentation shows how to register client-side keys and react to them through client tick events [fabric_keymappings]. This is the right structure for toggling capture, oracle aiming, CV aiming, target scripting, and overlays.
+Fabric's client key mapping documentation shows how to register client-side keys and react to them through client tick events [fabric_keymappings]. Runtime controls should stay deliberately small: `O` toggles oracle aim, and `C` toggles live CV aim. Dataset collection is not a runtime keybind; it starts only when Gradle passes an `autoaim.scenario` property, as in `scripts/collect_yolo_dataset.sh`.
 
 **Conceptual client initializer.**
 
 ```java
 public final class AutoAimClient implements ClientModInitializer {
-    private final StateSampler sampler = new StateSampler();
     private final FrameCaptureService capture = new FrameCaptureService();
-    private final DetectionBridge detector = new DetectionBridge();
-    private final TargetStateEstimator estimator = new TargetStateEstimator();
-    private final ArrowInterceptSolver solver = new ArrowInterceptSolver();
-    private final BowController bow = new BowController();
-    private final ExperimentLogger logger = new ExperimentLogger();
+    private final DatasetCollectionService dataset = new DatasetCollectionService(capture);
+    private final OracleAimService oracleAim = new OracleAimService();
+    private final CvAimService cvAim = new CvAimService(capture);
 
     @Override
     public void onInitializeClient() {
-        registerKeybinds();
+        registerOnlyOAndC();
         ClientTickEvents.END_CLIENT_TICK.register(client -> onClientTick(client));
+        WorldRenderEvents.END_MAIN.register(context ->
+                capture.onWorldRender(MinecraftClient.getInstance(), context));
     }
 
     private void onClientTick(MinecraftClient client) {
-        if (client.player == null || client.world == null) return;
-
-        GameState state = sampler.sample(client);
         handleKeyToggles(client);
 
-        if (targetScriptEnabled) {
-            targetScriptController.update(client, state.tick);
+        if (dataset.enabled()) {
+            dataset.tick(client);
         }
-
-        if (captureEnabled || cvAimEnabled) {
-            capture.request(client, state, frame -> detector.submit(frame));
-        }
-
-        DetectionResult det = detector.getLatestForTick(state.tick);
-        EstimatedTarget cvTarget = estimator.update(state, det);
-
-        AimSolution solution = null;
         if (oracleAimEnabled) {
-            solution = solver.solve(state, state.oracleTarget);
-        } else if (cvAimEnabled && cvTarget.isValid()) {
-            solution = solver.solve(state, cvTarget);
+            oracleAim.tick(client);
         }
-
-        if (solution != null && solution.isSafeToFire()) {
-            bow.apply(client, state, solution);
+        if (cvAimEnabled) {
+            cvAim.tick(client); // detector results are tied to capture ticks and projected forward
         }
-
-        logger.writeTick(state, det, cvTarget, solution);
     }
 }
 ```
@@ -201,12 +174,8 @@ public final class AutoAimClient implements ClientModInitializer {
 
 | **Key** | **Flag** | **Behavior** |
 | --- | --- | --- |
-| K | `captureEnabled` | Capture framebuffer frames and write frame/metadata pairs. |
-| O | `oracleAimEnabled` | Use exact target state for aiming and shooting; validates solver and controller. |
-| C | `cvAimEnabled` | Use detector/tracker target state; final CV mode. |
-| P | `targetScriptEnabled` | Start/stop scripted constant-velocity target movement. |
-| L | `overlayEnabled` | Draw detector boxes, projected target AABB, predicted path, and intercept point. |
-| R | `recordTrial` | Reset trial logs and run the next configured condition. |
+| O | `oracleAimEnabled` | Use exact fake/other-player state for aiming; validates tracker, solver, and controller. Enabling it disables CV aim. |
+| C | `cvAimEnabled` | Use socket detector results plus timestamped tracking; final live demo mode. Enabling it disables oracle aim. |
 
 ### State sampler
 
@@ -323,9 +292,10 @@ public void request(MinecraftClient client,
 
 Minecraft physics updates at ticks; rendering may occur at a different frame rate. Treat the tick as the canonical time base. A frame should be associated with the most recent sampled game state, and a detector result should not be used if it is stale.
 
-- **Dataset mode:** Save a frame every tick if I/O allows. If disk writes stall the game, save at 5-10 Hz and still log every tick in JSONL.
-- **Real-time mode:** Keep only the latest frame in memory. The detector runs asynchronously and returns a result tagged with the source tick.
-- **Staleness rule:** Discard a detection if \(t_{current}-t_{det}>2\) ticks during shooting.
+- **Dataset mode:** Starts only from Gradle scenario properties. The fake-player scenario teleports/positions the local player and target, requests framebuffer captures through the shared capture service, and writes PNG/JSONL evidence.
+- **Oracle mode:** Runs from the `O` key and samples exact target state every client tick. It should not request dataset captures.
+- **Real-time CV mode:** Runs from the `C` key. Keep only a small number of in-flight frames, send RGB packets to the socket detector asynchronously, and store each result with the original capture tick.
+- **Staleness rule:** A detector result is never treated as the current frame. Use its source tick to update the tracker, project the target to the current/future tick, and ignore results older than `autoaim.cv.maxResultAgeTicks` during shooting.
 - **Fixed window:** Start with a fixed framebuffer size, e.g. 1280\(\times\)720 or 1600\(\times\)900. Add FOV/resolution variation only after baseline correctness.
 
 ### Dataset directory structure
@@ -534,12 +504,12 @@ Use a lightweight YOLO-family object detector. The original YOLO line is appropr
 
 ### Inference bridge
 
-Use the simplest bridge first. File-based inference is slow but debuggable. A localhost socket or direct ONNX runtime bridge can be added for real-time demonstration.
+Use the localhost socket bridge for the real demo path. File-based inference remains useful for offline dataset/debug workflows, but it is not the `C` key path.
 
 | **Bridge** | **Description** | **Recommended phase** |
 | --- | --- | --- |
-| File queue | Fabric saves PNG; Python writes JSON result. | Dataset/debug phase. |
-| Local socket | Fabric sends compressed image/raw RGB; Python returns detections. | Real-time prototype. |
+| File queue | Fabric saves PNG; Python writes JSON result. | Offline dataset/debug only. |
+| Local socket | Fabric sends length-prefixed JSON header plus raw RGB; Python returns length-prefixed JSON detections. | Required real-time demo path. |
 | ONNX in Java | Fabric runs ONNX model directly. | Final polish if dependency setup is stable. |
 | ONNX in Python | Python keeps session hot and returns latest detections. | Good laptop compromise. |
 
@@ -896,9 +866,9 @@ Implement in the following order. Do not connect every module at once.
 | **Day** | **Task** | **Pass condition** |
 | --- | --- | --- |
 | 1 | Create Fabric project and run a hello-world client mod. | Game launches and logs a tick message. |
-| 2 | Add keybinds and toggles. | Capture/oracle/CV/target flags appear in log/chat. |
+| 2 | Add keybinds and toggles. | Only `O` and `C` appear in controls and log/chat. |
 | 3 | Implement `StateSampler`. | JSONL contains tick, position, yaw, pitch, FOV/resolution. |
-| 4 | Implement framebuffer capture. | PNG frame saved with matching metadata. |
+| 4 | Implement launch-time framebuffer capture. | Gradle scenario run saves PNG frames with matching metadata. |
 | 5 | Add fake/local target and constant-velocity script. | Target follows \(p(t)=p_0+vt\). |
 | 6 | Project target AABB to labels. | Boxes align visually on screenshots. |
 | 7 | Run first dataset session. | At least 500 labeled frames saved. |

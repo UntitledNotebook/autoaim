@@ -11,7 +11,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 
-final class SparkyrageDatasetScenario {
+final class PlayerDatasetScenario {
     private static final double SCENE_PLAYER_X = 0.5;
     private static final double SCENE_PLAYER_Z = 0.5;
     private static final double SCENE_GROUND_Y = -60.0;
@@ -29,7 +29,7 @@ final class SparkyrageDatasetScenario {
     private boolean scenePositioned;
     private SceneCase currentCase;
 
-    SparkyrageDatasetScenario(Config config, CaptureRequester captureRequester, StatusSender statusSender) {
+    PlayerDatasetScenario(Config config, CaptureRequester captureRequester, StatusSender statusSender) {
         this.config = config;
         this.captureRequester = captureRequester;
         this.statusSender = statusSender;
@@ -49,7 +49,7 @@ final class SparkyrageDatasetScenario {
             phaseStartTick = tickCounter;
             scenePositioned = false;
             currentCase = nextCase();
-            statusSender.send(client, "autoaim preparing sparkyrage dataset: "
+            statusSender.send(client, "autoaim preparing player dataset: "
                     + config.captureTarget + " capture(s), mode=" + config.caseMode);
             prepareWorld(client);
             runServerCommand(client, "player " + config.targetName + " spawn");
@@ -60,7 +60,7 @@ final class SparkyrageDatasetScenario {
             phase = 2;
             phaseStartTick = tickCounter;
             scenePositioned = false;
-            statusSender.send(client, "autoaim positioning sparkyrage");
+            statusSender.send(client, "autoaim positioning player target");
         }
 
         Optional<Entity> target = EntityFinder.byName(client, config.targetName);
@@ -80,8 +80,7 @@ final class SparkyrageDatasetScenario {
                 && !captureRequested
                 && target.isPresent()
                 && tickCounter - phaseStartTick > config.captureDelayTicks) {
-            captureRequested = true;
-            captureRequester.request(client, "sparkyrage_inworld");
+            captureRequested = captureRequester.request(client, "player_inworld");
         }
     }
 
@@ -114,7 +113,7 @@ final class SparkyrageDatasetScenario {
 
     private SceneCase nextCase() {
         ThreadLocalRandom random = ThreadLocalRandom.current();
-        boolean centered = "sparkyrage_center".equals(config.scenarioName);
+        boolean centered = "player_center".equals(config.scenarioName);
         boolean cameraAir = config.cameraMode.chooseAir(random);
         boolean walking = config.targetMotion.chooseWalking(random);
 
@@ -256,8 +255,8 @@ final class SparkyrageDatasetScenario {
             TargetYawMode targetYawMode
     ) {
         static Config fromSystemProperties() {
-            String scenario = System.getProperty("autoaim.scenario", "sparkyrage_mixed_random");
-            String targetName = SparkyrageDatasetScenario.targetName();
+            String scenario = System.getProperty("autoaim.scenario", "player_mixed_random");
+            String targetName = PlayerDatasetScenario.targetName();
             boolean exitAfterCapture = Boolean.getBoolean("autoaim.exitAfterScenarioCapture");
             boolean lockScenePlayer = Boolean.getBoolean("autoaim.lockScenePlayer") || exitAfterCapture;
 
@@ -295,19 +294,19 @@ final class SparkyrageDatasetScenario {
         }
 
         private static String defaultCameraMode(String scenario) {
-            if ("sparkyrage_air_random".equals(scenario)
-                    || "sparkyrage_air".equals(scenario)
-                    || "sparkyrage_case2".equals(scenario)) {
+            if ("player_air_random".equals(scenario)
+                    || "player_air".equals(scenario)
+                    || "player_case2".equals(scenario)) {
                 return "air";
             }
-            if ("sparkyrage_ground_random".equals(scenario) || "sparkyrage_center".equals(scenario)) {
+            if ("player_ground_random".equals(scenario) || "player_center".equals(scenario)) {
                 return "ground";
             }
             return "mixed";
         }
 
         private static String defaultYawMode(String scenario) {
-            return "sparkyrage_center".equals(scenario) ? "face_camera" : "mixed";
+            return "player_center".equals(scenario) ? "face_camera" : "mixed";
         }
     }
 
@@ -416,7 +415,7 @@ final class SparkyrageDatasetScenario {
 
     @FunctionalInterface
     interface CaptureRequester {
-        void request(MinecraftClient client, String reason);
+        boolean request(MinecraftClient client, String reason);
     }
 
     @FunctionalInterface

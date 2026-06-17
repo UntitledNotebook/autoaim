@@ -7,7 +7,7 @@ WORLD_ID="${1:-autoaim_flat}"
 if [[ $# -gt 0 ]]; then
   shift
 fi
-SCENARIO="${AUTOAIM_SCENARIO:-sparkyrage_mixed_random}"
+SCENARIO="${AUTOAIM_SCENARIO:-player_mixed_random}"
 TARGET_NAME="${AUTOAIM_TARGET_NAME:-sparkyrage}"
 CAPTURE_COUNT="${AUTOAIM_CAPTURE_COUNT:-1}"
 READY_TICKS="${AUTOAIM_SCENARIO_READY_TICKS:-80}"
@@ -36,7 +36,6 @@ else
 fi
 
 GRADLE_PROPS=(
-  -PautoaimAutocapture=false
   "-PautoaimScenario=$SCENARIO"
   "-PautoaimTargetName=$TARGET_NAME"
   "-PautoaimScenarioCaptures=$CAPTURE_COUNT"
