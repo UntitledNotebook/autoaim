@@ -4,6 +4,9 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GRADLE="$ROOT_DIR/tools/gradle/gradle-9.5.0/bin/gradle"
 WORLD_ID="${1:-autoaim_flat}"
+if [[ $# -gt 0 ]]; then
+  shift
+fi
 SCENARIO="${AUTOAIM_SCENARIO:-sparkyrage_mixed_random}"
 TARGET_NAME="${AUTOAIM_TARGET_NAME:-sparkyrage}"
 CAPTURE_COUNT="${AUTOAIM_CAPTURE_COUNT:-1}"

@@ -177,7 +177,6 @@ final class SparkyrageDatasetScenario {
                 scene.targetZ,
                 scene.targetYaw,
                 scene.targetPitch));
-        runServerCommand(client, "effect give " + config.targetName + " minecraft:glowing 30 0 true");
         if (scene.targetMotion == TargetMotion.WALKING) {
             runServerCommand(client, "player " + config.targetName + " move forward");
         }
