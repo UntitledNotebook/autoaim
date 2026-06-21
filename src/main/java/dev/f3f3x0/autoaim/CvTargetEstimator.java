@@ -43,6 +43,7 @@ final class CvTargetEstimator {
                 frame.state().worldTick(),
                 receiveNanoTime,
                 pos,
+                new Vec3d(pos.x, pos.y + config.playerHeight() * 0.9, pos.z),
                 Vec3d.ZERO,
                 targetBox
         ));

@@ -17,6 +17,12 @@ record TrackedTarget(
         return posAtOrigin.add(velocityPerTick.multiply(worldTick - originTick));
     }
 
+    Vec3d eyeAt(double worldTick) {
+        Vec3d pos = positionAt(worldTick);
+        Vec3d eyeOffset = latestSample.eyePos().subtract(latestSample.pos());
+        return pos.add(eyeOffset);
+    }
+
     Box aabbAt(double worldTick) {
         Vec3d pos = positionAt(worldTick);
         Vec3d delta = pos.subtract(latestSample.pos());
@@ -32,6 +38,7 @@ record TrackedTarget(
                 + "\"pos_at_origin\":" + AutoAimJson.vec(posAtOrigin) + ","
                 + "\"velocity_per_tick\":" + AutoAimJson.vec(velocityPerTick) + ","
                 + "\"current_pos\":" + AutoAimJson.vec(positionAt(currentWorldTick)) + ","
+                + "\"current_eye\":" + AutoAimJson.vec(eyeAt(currentWorldTick)) + ","
                 + "\"rms_error\":" + AutoAimJson.format(rmsError)
                 + "}";
     }

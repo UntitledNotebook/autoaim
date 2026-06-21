@@ -58,4 +58,9 @@ final class AutoAimProperties {
         String value = System.getProperty(name);
         return value == null || value.isBlank() ? defaultValue : value.trim();
     }
+
+    static boolean booleanValue(String name, boolean defaultValue) {
+        String value = System.getProperty(name);
+        return value == null || value.isBlank() ? defaultValue : Boolean.parseBoolean(value.trim());
+    }
 }

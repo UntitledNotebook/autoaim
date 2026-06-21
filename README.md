@@ -33,15 +33,42 @@ modes are mutually exclusive.
 
 Live CV aim expects a local detector service at `127.0.0.1:47651` by default.
 The Java client sends length-prefixed RGB framebuffer packets and reads
-length-prefixed JSON detections. Override the socket with Gradle properties when
-needed:
+length-prefixed JSON detections. Start the trained YOLO detector first, using
+the laptop GPU explicitly:
 
 ```bash
-tools/gradle/gradle-9.5.0/bin/gradle -p . \
+YOLO_CONFIG_DIR=.ultralytics \
+MPLCONFIGDIR=/tmp/autoaim-matplotlib \
+PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+uv run python detector/yolo_socket_detector.py \
+  --model runs/detect/runs/detect/autoaim_yolo26n/weights/best.pt \
+  --device 0 \
+  --conf 0.50 \
+  --imgsz 640 \
+  --host 127.0.0.1 \
+  --port 47651
+```
+
+Then launch the client and press `C` in game to toggle live CV aim:
+
+```bash
+./scripts/launch_client.sh \
   -PautoaimCvHost=127.0.0.1 \
   -PautoaimCvPort=47651 \
-  runClient
+  -PautoaimCvCaptureEveryTicks=2 \
+  -PautoaimCvMaxResultAgeTicks=3 \
+  -PautoaimCvTrackerMaxSamples=80
 ```
+
+Live CV aim is aim-only by default: hold and draw a bow, and the controller
+rotates yaw/pitch only when detector output, 3D estimation, tracking, and the
+arrow solver all produce a fresh valid solution. Automatic bow release is
+disabled unless `-PautoaimCvAutoRelease=true` is passed; keep it off until
+`cv_aim.jsonl` shows stable `cv_track_updated` and `aim_applied` rows.
+The tracker defaults to 200 samples. Larger values smooth noisy detections;
+smaller values, such as 40-80 with `-PautoaimCvCaptureEveryTicks=1`, react
+faster when the target passes near the camera and its relative bearing changes
+quickly.
 
 For a protocol smoke test before a real detector is running:
 

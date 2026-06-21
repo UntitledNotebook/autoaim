@@ -10,8 +10,9 @@ import java.io.UncheckedIOException;
 import java.util.Optional;
 
 final class OracleAimService {
-    private final TargetTracker tracker = new TargetTracker();
+    private final TargetTracker tracker = new TargetTracker("autoaim.oracle.tracker");
     private final AimController controller = new AimController();
+    private final boolean autoRelease = AutoAimProperties.booleanValue("autoaim.oracle.autoRelease", false);
 
     void reset() {
         tracker.reset();
@@ -38,7 +39,7 @@ final class OracleAimService {
         } else {
             sample = TargetObservation.fromEntity(target.get(), clientTick, worldTick, nanoTime);
             tracked = tracker.add(sample);
-            result = controller.update(player, tracked, bow, worldTick);
+            result = controller.update(client, tracked, bow, worldTick, autoRelease);
         }
 
         writeOracleAimLog(session, clientTick, worldTick, nanoTime, sample, tracked, bow, result);

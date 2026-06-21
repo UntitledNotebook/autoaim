@@ -20,7 +20,7 @@ final class CvAimService {
     private final FrameCaptureService captureService;
     private final CvDetectorSocket detector = new CvDetectorSocket(config);
     private final CvTargetEstimator estimator = new CvTargetEstimator(config);
-    private final TargetTracker tracker = new TargetTracker();
+    private final TargetTracker tracker = new TargetTracker("autoaim.cv.tracker");
     private final AimController controller = new AimController();
     private final Map<String, CvFrameContext> pendingFrames = new ConcurrentHashMap<>();
     private final AtomicBoolean detectorBusy = new AtomicBoolean(false);
@@ -147,8 +147,18 @@ final class CvAimService {
             writeCvLog(session, client, result, context, null, ControllerResult.skipped("no_detection_box"));
             return;
         }
+        if (box.get().confidence() < config.minConfidence()) {
+            writeCvLog(session, client, result, context, null, ControllerResult.skipped("low_confidence_detection"));
+            return;
+        }
 
-        Optional<TargetObservation> observation = estimator.estimate(context, box.get(), System.nanoTime());
+        CvDetectionBox clampedBox = box.get().clamped(context.width(), context.height());
+        if (clampedBox.width() <= 1.0 || clampedBox.height() <= 1.0) {
+            writeCvLog(session, client, result, context, null, ControllerResult.skipped("invalid_detection_box"));
+            return;
+        }
+
+        Optional<TargetObservation> observation = estimator.estimate(context, clampedBox, System.nanoTime());
         if (observation.isEmpty()) {
             writeCvLog(session, client, result, context, null, ControllerResult.skipped("position_estimate_failed"));
             return;
@@ -174,8 +184,10 @@ final class CvAimService {
             result = ControllerResult.skipped("no_cv_track");
         } else if (worldTick - lastObservationWorldTick > config.maxResultAgeTicks()) {
             result = ControllerResult.skipped("cv_track_stale");
+        } else if (!tracked.fitted()) {
+            result = ControllerResult.skipped("cv_track_unfitted");
         } else {
-            result = controller.update(player, tracked, bow, worldTick);
+            result = controller.update(client, tracked, bow, worldTick, config.autoRelease());
         }
 
         String json = "{"

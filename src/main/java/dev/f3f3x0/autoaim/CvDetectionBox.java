@@ -24,6 +24,21 @@ record CvDetectionBox(
         return Math.max(0.0, yMax - yMin);
     }
 
+    CvDetectionBox clamped(int imageWidth, int imageHeight) {
+        double left = Math.min(xMin, xMax);
+        double right = Math.max(xMin, xMax);
+        double top = Math.min(yMin, yMax);
+        double bottom = Math.max(yMin, yMax);
+        return new CvDetectionBox(
+                AutoAimMath.clamp(left, 0.0, imageWidth - 1.0),
+                AutoAimMath.clamp(top, 0.0, imageHeight - 1.0),
+                AutoAimMath.clamp(right, 0.0, imageWidth - 1.0),
+                AutoAimMath.clamp(bottom, 0.0, imageHeight - 1.0),
+                confidence,
+                className
+        );
+    }
+
     String toJson() {
         return "{"
                 + "\"bbox_xyxy\":[" + AutoAimJson.format(xMin) + "," + AutoAimJson.format(yMin) + ","

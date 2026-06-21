@@ -6,12 +6,25 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 
 final class TargetTracker {
-    private static final int MAX_SAMPLES = 200;
-    private static final double TELEPORT_RESET_DISTANCE = 3.0;
+    private static final int DEFAULT_MAX_SAMPLES = 200;
+    private static final double DEFAULT_TELEPORT_RESET_DISTANCE = 3.0;
 
+    private final int maxSamples;
+    private final double teleportResetDistance;
     private final Deque<TargetObservation> samples = new ArrayDeque<>();
     private TrackedTarget target;
     private String uuid;
+
+    TargetTracker(String propertyPrefix) {
+        this.maxSamples = AutoAimProperties.positiveInt(
+                propertyPrefix + ".maxSamples",
+                DEFAULT_MAX_SAMPLES
+        );
+        this.teleportResetDistance = AutoAimProperties.positiveDouble(
+                propertyPrefix + ".teleportResetDistance",
+                DEFAULT_TELEPORT_RESET_DISTANCE
+        );
+    }
 
     void reset() {
         samples.clear();
@@ -33,7 +46,7 @@ final class TargetTracker {
         }
 
         samples.addLast(sample);
-        while (samples.size() > MAX_SAMPLES) {
+        while (samples.size() > maxSamples) {
             samples.removeFirst();
         }
         target = fit();
@@ -47,7 +60,7 @@ final class TargetTracker {
         }
         TrackedTarget current = target;
         Vec3d expected = current == null ? latest.pos() : current.positionAt(sample.worldTick());
-        return expected.distanceTo(sample.pos()) > TELEPORT_RESET_DISTANCE;
+        return expected.distanceTo(sample.pos()) > teleportResetDistance;
     }
 
     private TrackedTarget fit() {

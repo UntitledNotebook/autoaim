@@ -29,3 +29,6 @@ downloads/mods/*.jar
 data/sessions/
 data/sessions/*/frames/*.png
 data/yolo/
+
+yolo26n.pt
+runs/

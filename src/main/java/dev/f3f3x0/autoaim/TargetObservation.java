@@ -11,6 +11,7 @@ record TargetObservation(
         long worldTick,
         long nanoTime,
         Vec3d pos,
+        Vec3d eyePos,
         Vec3d velocity,
         Box box
 ) {
@@ -23,6 +24,7 @@ record TargetObservation(
                 worldTick,
                 nanoTime,
                 pos,
+                target.getEyePos(),
                 target.getVelocity(),
                 target.getBoundingBox()
         );
@@ -36,6 +38,7 @@ record TargetObservation(
                 + "\"world_tick\":" + worldTick + ","
                 + "\"nano_time\":" + nanoTime + ","
                 + "\"pos\":" + AutoAimJson.vec(pos) + ","
+                + "\"eye\":" + AutoAimJson.vec(eyePos) + ","
                 + "\"velocity\":" + AutoAimJson.vec(velocity) + ","
                 + "\"aabb\":" + AutoAimJson.box(box)
                 + "}";

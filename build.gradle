@@ -16,7 +16,6 @@ loom {
             client()
             ideConfigGenerated = true
             runDir = "run/client"
-            vmArg "-Dautoaim.autocapture=${findProperty("autoaimAutocapture") ?: "true"}"
             if (findProperty("autoaimScenario") != null) {
                 vmArg "-Dautoaim.scenario=${findProperty("autoaimScenario")}"
             }
@@ -33,13 +32,24 @@ loom {
                     autoaimScenarioTargetMotion: "autoaim.scenarioTargetMotion",
                     autoaimScenarioTargetYawMode: "autoaim.scenarioTargetYawMode",
                     autoaimScenarioCaseMode: "autoaim.scenarioCaseMode",
+                    autoaimCvHost: "autoaim.cv.host",
+                    autoaimCvPort: "autoaim.cv.port",
+                    autoaimCvCaptureEveryTicks: "autoaim.cv.captureEveryTicks",
+                    autoaimCvMaxResultAgeTicks: "autoaim.cv.maxResultAgeTicks",
+                    autoaimCvMinConfidence: "autoaim.cv.minConfidence",
+                    autoaimCvGroundY: "autoaim.cv.groundY",
+                    autoaimCvPlayerWidth: "autoaim.cv.playerWidth",
+                    autoaimCvPlayerHeight: "autoaim.cv.playerHeight",
+                    autoaimCvAutoRelease: "autoaim.cv.autoRelease",
+                    autoaimOracleAutoRelease: "autoaim.oracle.autoRelease",
+                    autoaimCvTrackerMaxSamples: "autoaim.cv.tracker.maxSamples",
+                    autoaimCvTrackerTeleportResetDistance: "autoaim.cv.tracker.teleportResetDistance",
+                    autoaimOracleTrackerMaxSamples: "autoaim.oracle.tracker.maxSamples",
+                    autoaimOracleTrackerTeleportResetDistance: "autoaim.oracle.tracker.teleportResetDistance",
             ].each { gradleProperty, systemProperty ->
                 if (findProperty(gradleProperty) != null) {
                     vmArg "-D${systemProperty}=${findProperty(gradleProperty)}"
                 }
-            }
-            if ((findProperty("autoaimExitAfterAutocapture") ?: "false").toString().toBoolean()) {
-                vmArg "-Dautoaim.exitAfterAutocapture=true"
             }
             if ((findProperty("autoaimExitAfterScenarioCapture") ?: "false").toString().toBoolean()) {
                 vmArg "-Dautoaim.exitAfterScenarioCapture=true"

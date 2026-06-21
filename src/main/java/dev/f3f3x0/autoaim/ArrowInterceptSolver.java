@@ -10,6 +10,7 @@ final class ArrowInterceptSolver {
     private static final double INV_ONE_MINUS_DRAG = 1.0 / (1.0 - AIR_DRAG);
     private static final double GRAVITY_OVER_ONE_MINUS_DRAG = GRAVITY / (1.0 - AIR_DRAG);
     private static final int MAX_FLIGHT_TICKS = 80;
+    private static final int LEAD_TICKS = 2;
     private static final int EXTRA_SIM_TICKS = 4;
     private static final double SPEED_TOLERANCE = 0.30;
     private static final double HITBOX_TOLERANCE = 0.20;
@@ -25,36 +26,34 @@ final class ArrowInterceptSolver {
         double bestScore = Double.POSITIVE_INFINITY;
 
         for (int tau = 1; tau <= MAX_FLIGHT_TICKS; tau++) {
-            Box predictedBox = target.aabbAt(worldTick + tau);
-            for (Vec3d targetPoint : aimPoints(predictedBox)) {
-                Vec3d requiredTotal = requiredVelocity(spawn, targetPoint, tau);
-                if (!AutoAimMath.isFinite(requiredTotal)) {
-                    continue;
-                }
-                Vec3d requiredBow = requiredTotal.subtract(inherited);
-                double requiredBowSpeed = requiredBow.length();
-                if (requiredBowSpeed <= 1.0e-9) {
-                    continue;
-                }
-                double speedError = Math.abs(requiredBowSpeed - bow.speed());
-                if (speedError > SPEED_TOLERANCE) {
-                    continue;
-                }
+            Vec3d targetPoint = target.eyeAt(worldTick + tau + LEAD_TICKS);
+            Vec3d requiredTotal = requiredVelocity(spawn, targetPoint, tau);
+            if (!AutoAimMath.isFinite(requiredTotal)) {
+                continue;
+            }
+            Vec3d requiredBow = requiredTotal.subtract(inherited);
+            double requiredBowSpeed = requiredBow.length();
+            if (requiredBowSpeed <= 1.0e-9) {
+                continue;
+            }
+            double speedError = Math.abs(requiredBowSpeed - bow.speed());
+            if (speedError > SPEED_TOLERANCE) {
+                continue;
+            }
 
-                Vec3d bowVelocity = requiredBow.normalize().multiply(bow.speed());
-                Vec3d totalInitial = bowVelocity.add(inherited);
-                HitPrediction hit = simulateHit(spawn, totalInitial, target, worldTick,
-                        tau + EXTRA_SIM_TICKS);
-                if (!hit.hit()) {
-                    continue;
-                }
+            Vec3d bowVelocity = requiredBow.normalize().multiply(bow.speed());
+            Vec3d totalInitial = bowVelocity.add(inherited);
+            HitPrediction hit = simulateHit(spawn, totalInitial, target, worldTick + LEAD_TICKS,
+                    tau + EXTRA_SIM_TICKS);
+            if (!hit.hit()) {
+                continue;
+            }
 
-                double score = speedError * 100.0 + tau + Math.abs(hit.tick() - tau) * 0.25;
-                if (score < bestScore) {
-                    bestScore = score;
-                    best = solutionFromVelocity(bowVelocity, totalInitial, targetPoint,
-                            speedError, tau, hit.tick());
-                }
+            double score = speedError * 100.0 + tau + Math.abs(hit.tick() - tau) * 0.25;
+            if (score < bestScore) {
+                bestScore = score;
+                best = solutionFromVelocity(bowVelocity, totalInitial, targetPoint,
+                        speedError, tau, hit.tick());
             }
         }
 
@@ -72,19 +71,6 @@ final class ArrowInterceptSolver {
         return targetPoint.subtract(spawn).add(gravityOffset)
                 .multiply(1.0 / dragTerm)
                 .subtract(0.0, GRAVITY_OVER_ONE_MINUS_DRAG, 0.0);
-    }
-
-    private static Vec3d[] aimPoints(Box box) {
-        double centerX = (box.minX + box.maxX) * 0.5;
-        double centerY = (box.minY + box.maxY) * 0.5;
-        double centerZ = (box.minZ + box.maxZ) * 0.5;
-        return new Vec3d[] {
-                new Vec3d(centerX, centerY, centerZ),
-                new Vec3d(centerX, box.minY + (box.maxY - box.minY) * 0.35, centerZ),
-                new Vec3d(centerX, box.minY + (box.maxY - box.minY) * 0.55, centerZ),
-                new Vec3d(centerX, box.minY + (box.maxY - box.minY) * 0.75, centerZ),
-                new Vec3d(centerX, box.maxY - 0.15, centerZ)
-        };
     }
 
     private static HitPrediction simulateHit(Vec3d spawn,
