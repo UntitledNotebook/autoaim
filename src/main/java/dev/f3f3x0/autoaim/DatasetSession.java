@@ -19,7 +19,8 @@ record DatasetSession(
         Path framesDirectory,
         Path metadataFile,
         Path oracleAimFile,
-        Path cvAimFile
+        Path cvAimFile,
+        Path shotsFile
 ) {
     private static final DateTimeFormatter SESSION_FORMAT =
             DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss").withZone(ZoneOffset.UTC);
@@ -31,6 +32,7 @@ record DatasetSession(
         Path metadataFile = directory.resolve("frames.jsonl");
         Path oracleAimFile = directory.resolve("oracle_aim.jsonl");
         Path cvAimFile = directory.resolve("cv_aim.jsonl");
+        Path shotsFile = directory.resolve("shots.jsonl");
         try {
             Files.createDirectories(framesDirectory);
             Files.writeString(metadataFile, "", StandardCharsets.UTF_8,
@@ -39,10 +41,12 @@ record DatasetSession(
                     StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
             Files.writeString(cvAimFile, "", StandardCharsets.UTF_8,
                     StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
+            Files.writeString(shotsFile, "", StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        return new DatasetSession(sessionId, directory, framesDirectory, metadataFile, oracleAimFile, cvAimFile);
+        return new DatasetSession(sessionId, directory, framesDirectory, metadataFile, oracleAimFile, cvAimFile, shotsFile);
     }
 
     void writeFrame(NativeImage image, StateSnapshot state) throws IOException {
@@ -60,6 +64,11 @@ record DatasetSession(
 
     void writeCvAim(String json) throws IOException {
         Files.writeString(cvAimFile, json + "\n",
+                StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+    }
+
+    void writeShot(String json) throws IOException {
+        Files.writeString(shotsFile, json + "\n",
                 StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
     }
 }

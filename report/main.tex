@@ -1,0 +1,368 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+
+\graphicspath{
+  {./}
+  {../runs/detect/runs/detect/autoaim_yolo26n/}
+  {../runs/detect/runs/detect/autoaim_yolo26n_test/}
+}
+
+\newcommand{\todo}[1]{\textcolor{red}{\textbf{[TODO:} \texttt{\detokenize{#1}}\textbf{]}}}
+\newcommand{\projectname}{Minecraft Archery Auto-Aim}
+
+\begin{document}
+
+\title{Fabric-Based Minecraft Archery Auto-Aim with Real-Time Player Detection}
+
+\author{
+\IEEEauthorblockN{2025011054}
+\IEEEauthorblockA{
+zcm25@mails.tsinghua.edu.cn
+}
+}
+
+\maketitle
+
+\begin{abstract}
+This project builds a local Minecraft archery auto-aim system as a controlled real-time computer vision testbed. A Fabric client records framebuffer images and oracle game-state metadata, automatically generates player-body labels, and deploys a YOLO26n detector through a GPU-backed Python socket service. The Java client converts detected 2D boxes into 3D target estimates using camera geometry, fits a constant-velocity target track, solves a drag-aware Minecraft bow intercept, and logs both runtime telemetry and final arrow outcomes. The trained detector reaches validation mAP50 0.99499 and mAP50-95 0.97433 on the controlled dataset. Offline 3D recovery with YOLO boxes reaches mean error 0.1977 blocks, while live CV inference averages 24.51 ms. In finished shot logs, CV aim records 86 confirmed hits out of 159 shots, and the latest oracle baseline records 93 confirmed hits out of 184 shots. The system therefore demonstrates a complete measurable perception-to-control loop, while long-range accuracy remains limited by depth sensitivity, target-motion prediction, and release timing. For demo videos, refer to \url{https://github.com/UntitledNotebook/autoaim}.
+\end{abstract}
+
+\begin{IEEEkeywords}
+computer vision, object detection, YOLO, Minecraft, Fabric, tracking, projectile interception
+\end{IEEEkeywords}
+
+\section{Introduction}
+Hitting a moving target with a bow in a 3D game is a compact version of a full real-time computer vision problem. The system must recognize the target in the rendered image, recover a useful 3D target position from 2D evidence, estimate the target's motion, and choose an aim direction that accounts for gravity, drag, and the discrete tick timing of the game. This makes Minecraft archery a good final-project setting: the task is visually intuitive, but solving it well requires object detection, camera geometry, tracking, and projectile prediction to work together.
+
+Minecraft is also a practical experimental environment. A Fabric client mod can capture the exact framebuffer seen by the player, avoiding webcam distortion, monitor glare, OS-level screen capture artifacts, and calibration ambiguity. At the same time, the local game exposes camera pose, projection parameters, player pose, target bounding boxes, bow state, and projectile state. These privileged values are not used to bypass the vision task in the final CV mode; instead, they make it possible to generate labels automatically, build oracle baselines, and evaluate intermediate errors quantitatively. All experiments in this project are restricted to a private local Minecraft world and are framed as an educational demonstration of perception, tracking, and physics-based control.
+
+The perception component uses a YOLO-family detector because it matches the latency requirements of the application. A single-stage detector can produce player bounding boxes in one forward pass, has mature training and validation tooling, and can be deployed as a small GPU-backed Python service. This project uses the nano-scale YOLO26 variant from the Ultralytics YOLO26 family~\cite{jocher2026yolo26}. In the implemented live-CV path, the Fabric client captures RGB frames and sends them to the detector over a local socket; the Python process returns bounding boxes, confidences, and inference timing, while the Java client performs geometric recovery, tracking, aiming, and logging.
+
+This report presents a local-only Fabric-based Minecraft archery assistant. The assistant captures Minecraft framebuffer images, detects a moving player target, estimates the target's 3D state, fits a constant-velocity trajectory, computes a drag-aware bow-arrow interception solution, and applies the resulting yaw and pitch in game. Oracle target state is used as a baseline and evaluation source, while the live CV mode replaces oracle observations with YOLO detections.
+
+\textbf{The main contributions are as follows.}
+\begin{itemize}
+  \item A reproducible Minecraft/Fabric data collection pipeline that records framebuffer images, camera geometry, target state, and projected 2D player labels.
+  \item A lightweight YOLO-based player detector trained on automatically labeled Minecraft frames and served through a local GPU socket process for live inference.
+  \item A modular real-time aiming stack that connects 2D-to-3D recovery, constant-velocity tracking, a Minecraft-style arrow intercept solver, yaw/pitch control, and optional bow release.
+  \item An evaluation workflow that separates detector accuracy, 3D localization error, runtime latency, tracker/solver behavior, and end-to-end oracle shot outcomes.
+\end{itemize}
+
+\section{Background}
+This project is built around a controlled local Minecraft setup rather than an unconstrained public game environment. The capture scenario resets the world to a simple and repeatable visual condition: peaceful difficulty, non-player entities removed, time set to noon, and weather set to clear. During each scene reset, the target player is teleported to a sampled position on the flat ground plane, optionally commanded to walk forward, and then observed from a configured player camera. These choices reduce unrelated variation from lighting, weather, hostile entities, and terrain so that the project can focus on the core computer-vision and aiming pipeline.
+
+The main modeling assumption is that the target motion can be approximated by constant velocity over the short time window needed for aiming. This is reasonable for the scripted standing or forward-walking target used in the experiments, but it is also an important limitation: abrupt turns, jumps, knockback, or non-flat terrain can make the fitted trajectory stale.
+
+The CV localization stage makes similarly controlled geometric assumptions. It uses the sampled camera pose and projection metadata, assumes a flat ground plane at the configured world height, and uses the standard Minecraft player width and height when converting a 2D player box into a 3D target estimate. These assumptions are intentionally narrow: they make module-level evaluation possible while leaving weather, lighting, shaders, skins, complex terrain, and richer target behavior as future robustness tests.
+
+\section{System Overview}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.95\textwidth]{Picture1.png}
+  \caption{End-to-end pipeline from controlled Minecraft data collection to deployment. The Fabric client records frames and ground-truth camera/entity metadata, projected labels are used to train a YOLO detector, and the deployed system sends live frames to the detector service before performing 3D tracking, intercept solving, and bow control in the Minecraft client.}
+  \label{fig:pipeline}
+\end{figure*}
+
+The system has three operating modes: dataset capture, oracle aim, and live CV aim. Dataset capture records rendered frames together with camera, projection, player, and target metadata, then exports projected oracle bounding boxes for detector training. Oracle aim bypasses the detector and feeds exact target state into the same tracker, solver, and controller used by the CV system. Live CV aim replaces the oracle target observation with a YOLO bounding box and a camera-geometry-based 3D estimate.
+
+The Fabric client is the runtime coordinator. The mod is implemented against Fabric with Yarn-named Minecraft classes, which provide the deobfuscated client API surface used for camera, entity, render, and interaction hooks~\cite{fabricmc_yarn,fabricmc_yarn_api}. On each client tick it handles the dataset scenario, updates either oracle or CV aiming, and records shot outcomes; the oracle and CV aim modes are mutually exclusive and are toggled by separate key bindings. A render-end callback performs framebuffer capture so that images, projection state, and tick timestamps correspond to the rendered view.
+
+The detector is separated from the Minecraft client as a local Python service. In live CV mode, Java serializes frame metadata and RGB bytes over a TCP socket; the detector returns the best player box, confidence, and inference time. The client filters stale or low-confidence detections, converts the accepted box into a 3D target observation, fits the target track, solves the bow intercept, and applies the resulting yaw and pitch.
+
+\section{Data Collection and Label Generation}
+\label{sec:data}
+
+\subsection{Minecraft Capture Setup}
+The dataset is collected inside the same local Fabric client used for deployment. A scripted scenario repeatedly places the camera player and the target player in a controlled superflat scene, then requests a framebuffer capture after the target is visible. Each saved frame is paired with a JSON metadata row containing the frame size, client tick, world tick, FOV, dimension, camera pose, projection parameters, player state, target state, and capture reason. This makes every image usable both as detector training data and as an evaluation sample with known 3D geometry.
+
+\subsection{Projected Oracle Labels}
+The 2D training labels are generated from the target player's oracle 3D bounding box. During the render callback, the eight corners of the target AABB are projected through Minecraft's active \texttt{GameRenderer}; visible projected corners are converted from normalized device coordinates to framebuffer pixels, clipped to image bounds, and stored as an \texttt{xyxy} box. Frames with no visible target or boxes below a small pixel threshold are skipped during export. The exporter then converts each accepted box into normalized YOLO format, writes one \texttt{player\_body} label per image, and creates an image-level train/validation/test split.
+
+\begin{figure}[t]
+  \centering
+  \begin{minipage}{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{frame_00000184.png}\\
+    \footnotesize Raw frame
+  \end{minipage}
+  \hfill
+  \begin{minipage}{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{frame_00000184_bbox.png}\\
+    \footnotesize Projected label / detection overlay
+  \end{minipage}
+  \caption{Example automatically labeled training sample. The left image is the captured Minecraft framebuffer; the right image overlays the projected oracle player box used as the YOLO training label.}
+  \label{fig:bbox-example}
+\end{figure}
+
+\begin{table}[t]
+  \caption{Exported YOLO Dataset Split}
+  \label{tab:dataset-split}
+  \centering
+  \begin{tabular}{lrr}
+    \toprule
+    Split & Images & Class \\
+    \midrule
+    Train & 18,411 & player\_body \\
+    Validation & 5,260 & player\_body \\
+    Test & 2,630 & player\_body \\
+    \midrule
+    Total & 26,301 & 1 class \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Player Detection}
+\label{sec:detection}
+
+\subsection{Model and Training Configuration}
+The detector is trained as a single-class YOLO model for the \texttt{player\_body} class. I used the Ultralytics \texttt{yolo26n.pt} checkpoint~\cite{jocher2026yolo26} with 640-pixel input resolution, batch size 64, and 100 training epochs. The training run keeps the standard Ultralytics detection augmentations, including mosaic, random translation/scale, horizontal flip, HSV color jitter, RandAugment, and random erasing. The dataset contains 26,301 labeled frames, split into 18,411 training images, 5,260 validation images, and 2,630 test images as shown in Table~\ref{tab:dataset-split}.
+
+\begin{table}[t]
+  \caption{YOLO Detector Training Summary}
+  \label{tab:yolo-summary}
+  \centering
+  \begin{tabular}{lr}
+    \toprule
+    Metric & Value \\
+    \midrule
+    Epochs & 100 \\
+    Image size & 640 \\
+    Batch size & 64 \\
+    Final precision & 0.99658 \\
+    Final recall & 0.99575 \\
+    Final mAP50 & 0.99499 \\
+    Final mAP50-95 & 0.97433 \\
+    Best mAP50-95 & 0.97493 at epoch 98 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\subsection{Validation Curves and Qualitative Results}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{results.png}
+  \caption{YOLO training and validation curves over 100 epochs. The detector converges smoothly and the validation metrics saturate near the end of training, which is expected because the visual domain is controlled and contains a single target class.}
+  \label{fig:yolo-results}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{BoxPR_curve.png}
+  \caption{Validation precision-recall curve for the trained player detector. The curve stays near the upper-right region, matching the final mAP50 of 0.99499.}
+  \label{fig:yolo-pr}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{val_batch0_pred.jpg}
+  \caption{Example validation predictions from the trained detector. The model consistently localizes the Minecraft player body across different target positions, camera heights, and apparent scales.}
+  \label{fig:yolo-val-pred}
+\end{figure}
+
+The saved run reaches final precision 0.99658, recall 0.99575, mAP50 0.99499, and mAP50-95 0.97433. The best mAP50-95 value is 0.97493 at epoch 98, and the final validation box loss remains close to the late-epoch minimum. These results indicate that the detector is not the dominant source of error in the controlled data distribution; later errors are more likely to come from 2D-to-3D recovery, tracker delay, or projectile-control assumptions.
+
+\subsection{Live Detector Service}
+For deployment, the trained checkpoint is loaded by a local Python socket service. The service receives a frame header plus raw RGB bytes from the Java client, and returns detected boxes, confidences, class IDs, and \texttt{inference\_ms}. 
+
+\section{2D-to-3D Target Recovery}
+\label{sec:localization}
+
+\subsection{Camera Geometry}
+For a detected box center $(u, v)$ and projection parameters $(f_x, f_y, c_x, c_y)$, the normalized camera ray is
+\begin{equation}
+  \mathbf{r}_{cam} =
+  \left[
+    \frac{u - c_x}{f_x},
+    \frac{c_y - v}{f_y},
+    1
+  \right]^T.
+\end{equation}
+The Java implementation reconstructs world rays from the sampled camera yaw, pitch, and position stored with the captured frame. Let $\mathbf{f}$, $\mathbf{s}$, and $\mathbf{u}$ be the forward, right, and up vectors derived from the camera pose. The corresponding world-space ray is
+\begin{equation}
+  \mathbf{r}_{w} =
+  \mathrm{normalize}\left(
+    \mathbf{f}
+    + \frac{u - c_x}{f_x}\mathbf{s}
+    + \frac{c_y - v}{f_y}\mathbf{u}
+  \right).
+\end{equation}
+
+\subsection{Box Reprojection Refinement}
+The estimator first forms an area-based depth guess
+\begin{equation}
+  d_0 \approx \sqrt{\frac{f_x f_y W H}{A_{box}}},
+\end{equation}
+where $W=0.6$ blocks and $H=1.8$ blocks are the Minecraft player width and height. This guess maps the observed box center back into camera coordinates and then places the resulting horizontal position on the ground plane. A second initialization casts the center ray to the expected player midpoint height,
+\begin{equation}
+  Y_c = Y_g + \frac{H}{2},
+\end{equation}
+and again keeps the horizontal position on the ground plane.
+
+Starting from these candidates, the estimator refines only the horizontal position $(x,z)$ while keeping $y=Y_g$. For each candidate world position, it projects the eight corners of the assumed player AABB into the image and compares the predicted box with the detected box:
+\begin{equation}
+  \mathcal{L} =
+  \left(\frac{\hat{u}-u}{2}\right)^2
+  +
+  \left(\frac{\hat{v}-v}{2}\right)^2
+  +
+  \left(\frac{\log(\hat{A}/A_{box})}{0.02}\right)^2.
+\end{equation}
+Here $(u,v)$ and $A_{box}$ are the observed box center and area, while $(\hat{u},\hat{v})$ and $\hat{A}$ are obtained by reprojecting the candidate 3D player box. A simple coordinate search over $x$ and $z$ selects the lower-loss estimate.
+
+\subsection{Offline Localization Evaluation}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{localization_error_comparison.png}
+  \caption{Offline 2D-to-3D recovery error on the YOLO test split. Oracle bbox uses the projected ground-truth player box from the session metadata; YOLO bbox uses the trained detector prediction on the same images. The y-axis is logarithmic because oracle recovery is near exact for most frames.}
+  \label{fig:localization-error}
+\end{figure}
+
+Figure~\ref{fig:localization-error} evaluates the exported test split in \texttt{data/yolo/autoaim}. The oracle-bbox run evaluates all 2,630 test frames and reaches mean 3D error 0.0069 blocks, median $6.3\times10^{-5}$ blocks, and p90 $1.2\times10^{-4}$ blocks. The small gap between the mean and the median is caused by a few difficult projected-box cases; 25 frames exceed 0.01 blocks.
+
+The YOLO-bbox run evaluates 2,626 of the 2,630 test frames; four frames have no usable detection. Its mean 3D error is 0.1977 blocks, median error is 0.0948 blocks, and p90 error is 0.5150 blocks. The detector boxes have high overlap with the oracle labels on average, but small pixel errors can become noticeable depth errors, especially for distant or small targets. This result suggests that the camera metadata and inverse projection are accurate, while the main offline localization error comes from detection-box perturbation and geometric sensitivity.
+
+\section{Temporal Tracking}
+\label{sec:tracking}
+
+The tracker converts a stream of target observations into a short-horizon motion model shared by oracle aim and live CV aim. Each observation contains a world tick, a 3D position, an eye point, and an AABB. The tracker keeps a bounded recent window of observations for the current target, resets when the target identity changes, and also resets when a new observation is more than 3 blocks away from the position predicted by the existing track. This prevents teleports during dataset resets from contaminating the velocity fit.
+
+The fitted model is constant velocity in world coordinates:
+\begin{equation}
+  \hat{\mathbf{p}}(t) = \mathbf{p}_0 + \mathbf{v}(t - t_0),
+\end{equation}
+where $t_0$ is the first tick in the current window. With observations $\{(t_i,\mathbf{p}_i)\}_{i=1}^{n}$, the implementation estimates $\mathbf{v}$ by least squares:
+\begin{equation}
+  \mathbf{v} =
+  \frac{\sum_i (t_i-\bar{t})(\mathbf{p}_i-\bar{\mathbf{p}})}
+       {\sum_i (t_i-\bar{t})^2},
+  \qquad
+  \mathbf{p}_0 = \bar{\mathbf{p}} - \mathbf{v}(\bar{t}-t_0).
+\end{equation}
+At least three observations are required before the track is marked fitted; before that point, aiming is skipped. The tracker also stores the RMS residual of the fitted line, which is logged with each aim tick and used later as a diagnostic for target motion and detection noise. This simple model is appropriate for the scripted walking target used in the project, but it is also a limitation: abrupt turns, jumps, or terrain changes can make the predicted future AABB stale.
+
+\section{Projectile Interception and Control}
+\label{sec:solver}
+
+\subsection{Arrow Model}
+The solver uses Minecraft's discrete arrow dynamics in air, with bow and arrow behavior following the Minecraft mechanics documented by the Minecraft Wiki~\cite{minecraftwiki_bow,minecraftwiki_arrow}. Let $r=0.99$ be the air-drag factor and $g=0.05$ be the per-tick downward acceleration. For an arrow spawned at $\mathbf{s}$ with initial velocity $\mathbf{v}_0$, the closed-form position after $\tau$ ticks is
+\begin{equation}
+  \mathbf{x}(\tau) =
+  \mathbf{s}
+  + \frac{1-r^\tau}{1-r}
+    \left(\mathbf{v}_0 + \left[0,\frac{g}{1-r},0\right]^T\right)
+  - \left[0,\frac{g\tau}{1-r},0\right]^T.
+\end{equation}
+With the constants above, this is equivalent to the implementation's
+$100(1-0.99^\tau)$ drag term and vertical $5\tau$ gravity offset.
+
+For each candidate flight time $\tau \in [1,80]$, the solver predicts the target eye point from the current track at $t+\tau+2$ ticks, where the extra 2 ticks compensate for control and release latency. It then solves the required total initial velocity
+\begin{equation}
+  \mathbf{v}_{req}(\tau) =
+  \frac{\mathbf{p}_{target}(\tau)-\mathbf{s}
+        + \left[0,\frac{g\tau}{1-r},0\right]^T}
+       {\frac{1-r^\tau}{1-r}}
+  - \left[0,\frac{g}{1-r},0\right]^T.
+\end{equation}
+The player's inherited motion is subtracted before comparing the required bow velocity to the current bow speed. The current bow speed is $3.0$ times Minecraft's bow pull progress, and a candidate is rejected if the speed mismatch exceeds 0.30 blocks per tick.
+
+A candidate that passes the speed test is validated by simulation. The arrow segment for each tick is tested against the predicted target AABB, expanded by 0.20 blocks to tolerate arrow radius, discretization, and small model mismatch. The solver keeps the lowest-score candidate, preferring small speed error, shorter flight time, and a simulated hit close to the planned flight tick. Finally, the selected bow velocity is converted to Minecraft yaw and pitch by
+\begin{align}
+  \mathrm{yaw} &= -\mathrm{atan2}(v_x,v_z), \\
+  \mathrm{pitch} &= -\mathrm{atan2}(v_y,\sqrt{v_x^2+v_z^2}).
+\end{align}
+
+\subsection{Aim Application}
+The aim controller is deliberately conservative. It only acts when the player is holding a bow, is already drawing the bow, and the tracker has a fitted target. If the solver cannot find a valid intercept, the controller leaves the camera unchanged and logs the failure reason. If a solution is valid, the controller applies the solved yaw and pitch to the local player and head rotation.
+
+Bow release is a separate gated step. In normal mode, the system only applies aim and reports whether the bow has reached full draw. When auto-release is enabled, the controller waits until the bow is fully drawn, sends a final look packet with the solved yaw and pitch, and then calls the client interaction manager to stop using the bow. This separation makes manual testing safer and keeps live CV release behavior opt-in. When an arrow is spawned, the shot tracker attaches the freshest oracle or CV aim context within a small tick window, allowing released shots to be analyzed later with the planned solution, target track, release distance, and final outcome.
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Detector Accuracy}
+The trained detector reaches high validation accuracy in the controlled Minecraft domain. As shown in Table~\ref{tab:yolo-summary}, the final epoch obtains precision 0.99658, recall 0.99575, mAP50 0.99499, and mAP50-95 0.97433. The best mAP50-95 is 0.97493 at epoch 98. The training curves in Fig.~\ref{fig:yolo-results} show smooth convergence, while the precision-recall curve in Fig.~\ref{fig:yolo-pr} stays near the upper-right corner. The qualitative validation panel in Fig.~\ref{fig:yolo-val-pred} confirms that the detector localizes the single \texttt{player\_body} class across different positions and apparent scales.
+
+\subsection{Runtime CV Performance}
+\begin{table*}[t]
+  \caption{Live CV Runtime Log Summary for the Two Shot-Evaluation Sessions}
+  \label{tab:cv-runtime}
+  \centering
+  \begin{tabular}{lrrrrrr}
+    \toprule
+    Session & Detector events & Aim ticks & Applied ticks & Mean inf. (ms) & P95 inf. (ms) & Mean conf. \\
+    \midrule
+    20260621\_142649 & 1,460 & 2,939 & 782 & 25.59 & 34.55 & 0.913 \\
+    20260621\_150025 & 5,254 & 10,522 & 2,675 & 24.21 & 33.44 & 0.909 \\
+    \midrule
+    Combined & 6,714 & 13,461 & 3,457 & 24.51 & 33.68 & 0.910 \\
+    \bottomrule
+  \end{tabular}
+\end{table*}
+
+The live CV path was also exercised in the two sessions that contain shot outcomes. Table~\ref{tab:cv-runtime} summarizes their logs. Across 6,714 detector responses, mean YOLO inference time is 24.51 ms and p95 inference time is 33.68 ms. The mean selected-box confidence is 0.910, and detector-result latency is about 1.23 game ticks on average with p95 equal to 2 ticks. The Java side converts accepted detections into target observations, updates the tracker, and applies a valid aim on 3,457 aim ticks. 
+
+\subsection{3D Recovery Accuracy}
+Figure~\ref{fig:localization-error} separates the geometric recovery error from downstream tracking and shooting. When the estimator receives the oracle projected bounding box, it evaluates all 2,630 test frames with mean 3D error 0.0069 blocks, median $6.3\times 10^{-5}$ blocks, and p90 $1.2\times 10^{-4}$ blocks. This confirms that the camera metadata, projection model, and box-to-world inversion are internally consistent.
+
+When the same estimator receives YOLO detections, it evaluates 2,626 frames; four test frames have no usable detection. The mean 3D error rises to 0.1977 blocks, with median 0.0948 blocks and p90 0.5150 blocks. The remaining localization error therefore comes mainly from detection-box perturbations and the depth sensitivity of 2D-to-3D recovery, rather than from the camera model itself.
+
+\subsection{Shot Outcomes}
+\begin{table}[t]
+  \caption{Shot Outcome Summary}
+  \label{tab:shot-summary}
+  \centering
+  \begin{tabular}{lrr}
+    \toprule
+    Quantity & Oracle aim & CV aim \\
+    \midrule
+    Finished shots & 184 & 159 \\
+    Confirmed hits & 93 & 86 \\
+    Hit rate & 50.54\% & 54.09\% \\
+    Unconfirmed removed & 77 & 61 \\
+    Miss timeout & 14 & 12 \\
+    Distance range (blocks) & 8.45--99.39 & 3.27--83.66 \\
+    Mean closest AABB distance & 5.00 & 2.51 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.92\textwidth]{shot_accuracy_by_distance.png}
+  \caption{Confirmed hit rate by horizontal release distance. The labels give the number of finished shots in each bin.}
+  \label{fig:shot-accuracy-distance}
+\end{figure*}
+
+Table~\ref{tab:shot-summary} and Fig.~\ref{fig:shot-accuracy-distance} use result rows filtered to shot finished.
+
+The CV result records 86 confirmed hits out of 159 finished shots, for a 54.09\% overall hit rate. Accuracy is strongest from 20 to 40 blocks, reaching 71.88\% in the 20--30 block bin and 67.74\% in the 30--40 block bin. It drops to 45.00\% from 40 to 50 blocks and 20.00\% beyond 50 blocks, where small bounding-box and timing errors have the largest effect on lead and pitch.
+
+The oracle baseline records 93 confirmed hits out of 184 finished shots, for a 50.54\% overall hit rate. The oracle curve follows the same broad distance trend as CV: approximately two-thirds hit rate from 10 to 40 blocks, a drop near 40--50 blocks, and about 20\% beyond 50 blocks. This suggests that long-range misses are not only a perception problem; the constant-velocity motion model, discrete solver timing, manual release timing, and Minecraft arrow dynamics also limit the shared aiming stack.
+
+\section{Limitations and Future Work}
+\begin{itemize}
+  \item Current tracking assumes approximately uniform linear target motion.
+  \item The controller is specialized to bow-and-arrow shooting; other weapons/projectiles are not supported.
+  \item Robustness is not yet evaluated across weather, lighting, shaders, skins, backgrounds, armor, occlusion, or camera FOV changes.
+  \item CV localization assumes a flat ground plane and known player dimensions; stairs, jumping, flying, or vertical terrain can break the estimate.
+  \item End-to-end CV hit-rate evaluation needs a dedicated CV auto-release shot session with shot outcome logging.
+  \item The system is intended only for a private local Minecraft environment and should not be used on public multiplayer servers.
+\end{itemize}
+
+\section{Conclusion}
+This project demonstrates that a local Minecraft world can support a complete real-time computer vision and control experiment: the same Fabric client that generates labeled data can also run live inference, recover 3D target state, track motion, solve projectile interception, apply aim, and log final arrow outcomes. The strongest perception result is the YOLO26n detector's high validation accuracy, with mAP50 0.99499 and mAP50-95 0.97433, together with live mean inference latency of 24.51 ms in the latest CV shot sessions. The strongest system result is that CV aim produces measurable end-to-end outcomes, recording 86 confirmed hits out of 159 finished shots while sharing the same tracker, solver, and controller structure as the oracle baseline.
+
+The remaining errors are most visible at long range. Accuracy drops sharply beyond 50 blocks for both CV and oracle aim, which indicates that perception noise is only one part of the problem; target-motion extrapolation, solver timing, manual release timing, and Minecraft arrow dynamics also matter. The clearest next step is a dedicated CV auto-release evaluation session, followed by long-range improvements such as confidence-aware depth smoothing, better latency compensation, and calibration of the solver's target lead and hitbox tolerance.
+
+\bibliographystyle{IEEEtran}
+\bibliography{main}
+
+\end{document}

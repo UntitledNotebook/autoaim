@@ -19,8 +19,9 @@ public final class AutoAimClient implements ClientModInitializer {
             KeyBinding.Category.create(Identifier.of("autoaim", "controls"));
 
     private final FrameCaptureService frameCapture = new FrameCaptureService();
-    private final OracleAimService oracleAim = new OracleAimService();
-    private final CvAimService cvAim = new CvAimService(frameCapture);
+    private final ShotAccuracyTracker shotAccuracy = new ShotAccuracyTracker();
+    private final OracleAimService oracleAim = new OracleAimService(shotAccuracy);
+    private final CvAimService cvAim = new CvAimService(frameCapture, shotAccuracy);
 
     private KeyBinding oracleAimKey;
     private KeyBinding cvAimKey;
@@ -66,6 +67,9 @@ public final class AutoAimClient implements ClientModInitializer {
             if (!stillEnabled) {
                 cvAimEnabled = false;
             }
+        }
+        if (session != null) {
+            shotAccuracy.tick(client, session, tickCounter, PlayerDatasetScenario.targetName());
         }
     }
 

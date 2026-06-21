@@ -22,15 +22,18 @@ final class CvAimService {
     private final CvTargetEstimator estimator = new CvTargetEstimator(config);
     private final TargetTracker tracker = new TargetTracker("autoaim.cv.tracker");
     private final AimController controller = new AimController();
+    private final ShotAccuracyTracker shotAccuracy;
     private final Map<String, CvFrameContext> pendingFrames = new ConcurrentHashMap<>();
     private final AtomicBoolean detectorBusy = new AtomicBoolean(false);
     private final AtomicReference<CvDetectionResult> latestResult = new AtomicReference<>();
     private final AtomicReference<String> failure = new AtomicReference<>();
     private ExecutorService executor;
     private long lastObservationWorldTick = Long.MIN_VALUE;
+    private ShotAimContext.DetectorSummary latestDetectorSummary;
 
-    CvAimService(FrameCaptureService captureService) {
+    CvAimService(FrameCaptureService captureService, ShotAccuracyTracker shotAccuracy) {
         this.captureService = captureService;
+        this.shotAccuracy = shotAccuracy;
     }
 
     boolean enable(MinecraftClient client, StatusSender statusSender) {
@@ -69,6 +72,7 @@ final class CvAimService {
         latestResult.set(null);
         failure.set(null);
         lastObservationWorldTick = Long.MIN_VALUE;
+        latestDetectorSummary = null;
     }
 
     boolean tick(MinecraftClient client,
@@ -166,6 +170,8 @@ final class CvAimService {
 
         lastObservationWorldTick = observation.get().worldTick();
         TrackedTarget tracked = tracker.add(observation.get());
+        latestDetectorSummary = detectorSummary(client, result, context, clampedBox, observation.get(),
+                tracked == null || !tracked.fitted() ? "cv_observation_added" : "cv_track_updated");
         writeCvLog(session, client, result, context, observation.get(), ControllerResult.skipped(
                 tracked == null || !tracked.fitted() ? "cv_observation_added" : "cv_track_updated"));
     }
@@ -202,6 +208,46 @@ final class CvAimService {
                 + "\"status\":\"" + AutoAimJson.escape(result.status()) + "\""
                 + "}";
         writeCvJson(session, json);
+        if (result.applied() && result.solution().valid()) {
+            shotAccuracy.recordAimContext(ShotAimContext.from(
+                    client,
+                    AimMode.CV,
+                    clientTick,
+                    worldTick,
+                    System.nanoTime(),
+                    PlayerDatasetScenario.targetName(),
+                    tracked == null ? null : tracked.latestSample(),
+                    tracked,
+                    bow,
+                    result,
+                    config.autoRelease(),
+                    latestDetectorSummary
+            ));
+        }
+    }
+
+    private static ShotAimContext.DetectorSummary detectorSummary(MinecraftClient client,
+                                                                  CvDetectionResult result,
+                                                                  CvFrameContext context,
+                                                                  CvDetectionBox box,
+                                                                  TargetObservation observation,
+                                                                  String status) {
+        long currentWorldTick = client.world == null ? -1L : client.world.getTime();
+        long captureWorldTick = context == null ? result.worldTick() : context.state().worldTick();
+        long latencyTicks = currentWorldTick < 0 || captureWorldTick < 0 ? -1L : currentWorldTick - captureWorldTick;
+        long latencyNs = context == null ? -1L : System.nanoTime() - context.state().nanoTime();
+        return new ShotAimContext.DetectorSummary(
+                result.frameId(),
+                result.clientTick(),
+                result.worldTick(),
+                currentWorldTick,
+                latencyTicks,
+                latencyNs,
+                result.inferenceMs(),
+                box,
+                observation,
+                status
+        );
     }
 
     private void writeCvLog(DatasetSession session,

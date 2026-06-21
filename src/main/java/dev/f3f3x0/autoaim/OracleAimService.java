@@ -12,7 +12,12 @@ import java.util.Optional;
 final class OracleAimService {
     private final TargetTracker tracker = new TargetTracker("autoaim.oracle.tracker");
     private final AimController controller = new AimController();
+    private final ShotAccuracyTracker shotAccuracy;
     private final boolean autoRelease = AutoAimProperties.booleanValue("autoaim.oracle.autoRelease", false);
+
+    OracleAimService(ShotAccuracyTracker shotAccuracy) {
+        this.shotAccuracy = shotAccuracy;
+    }
 
     void reset() {
         tracker.reset();
@@ -43,6 +48,22 @@ final class OracleAimService {
         }
 
         writeOracleAimLog(session, clientTick, worldTick, nanoTime, sample, tracked, bow, result);
+        if (result.applied() && result.solution().valid()) {
+            shotAccuracy.recordAimContext(ShotAimContext.from(
+                    client,
+                    AimMode.ORACLE,
+                    clientTick,
+                    worldTick,
+                    nanoTime,
+                    targetName,
+                    sample,
+                    tracked,
+                    bow,
+                    result,
+                    autoRelease,
+                    null
+            ));
+        }
     }
 
     private static Optional<Entity> findOracleTarget(MinecraftClient client, String targetName) {
