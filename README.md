@@ -3,6 +3,10 @@
 Local-only Fabric Minecraft dataset, oracle-aim, and live CV-aim scaffold for
 the CV final project.
 
+## Demo
+
+<video src="https://github.com/UntitledNotebook/autoaim/raw/main/videos/autoaim-demo.mp4" controls width="100%"></video>
+
 Pinned stack:
 
 - Minecraft `1.21.11`
